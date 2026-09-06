@@ -883,12 +883,27 @@ def lock_screen() -> str:
 
 
 def youtube_search(query: str) -> str:
-    url = f"https://www.youtube.com/results?search_query={query}"
-    if _youtube_state["active"] and _navigate_existing_browser(url):
-        return f"Usi tab mein '{query}' search kar raha hoon."
-    webbrowser.open(url)
-    _youtube_state["active"] = True
-    return f"YouTube pe '{query}' search kar raha hoon."
+    # FIX (do-do YouTube window problem): pehle ye function 'webbrowser.open()'
+    # se system ka REAL default browser (jisme tumhara asli, signed-in
+    # profile hai) kholta tha - jabki 'yt_search'/'yt_play'/'yt_like' skill
+    # (skills/youtube_control_skill.py) ek BILKUL ALAG browser use karta
+    # tha. Ek hi command mein dono trigger hone se DO YouTube windows
+    # khulti thi, aur like/subscribe us doosre (signed-out) browser mein
+    # fail hoti thi. Ab dono EK HI browser system (browser_worker.py ka
+    # shared, persistent-login browser) use karte hain - is function ko
+    # seedha usi skill ki taraf redirect kar diya hai.
+    try:
+        from skills.youtube_control_skill import yt_search
+        return yt_search({"query": query})
+    except Exception as e:
+        # Playwright na ho ya kisi wajah se skill fail ho, tab hi purana
+        # (system browser) fallback use karo taaki kaam bilkul ruk na jaaye.
+        url = f"https://www.youtube.com/results?search_query={query}"
+        if _youtube_state["active"] and _navigate_existing_browser(url):
+            return f"Usi tab mein '{query}' search kar raha hoon."
+        webbrowser.open(url)
+        _youtube_state["active"] = True
+        return f"YouTube pe '{query}' search kar raha hoon. (fallback browser - {e})"
 
 
 # Jab pehli baar YouTube khulta hai, iska flag True ho jata hai. Agli baar
@@ -938,30 +953,40 @@ def _navigate_existing_browser(url: str) -> bool:
 
 
 def youtube_search_and_play(query: str) -> str:
+    # FIX: same reason as youtube_search() upar - is function ko bhi
+    # dedicated yt_play skill (browser_worker ka shared, persistent-login
+    # browser) ki taraf redirect kar diya, taaki YouTube ke liye hamesha
+    # EK HI browser/tab use ho (chahe LLM 'youtube_search_and_play' choose
+    # kare ya 'yt_play') - isse "do YouTube khul jaana" aur "like galat
+    # (signed-out) tab pe try hona" dono fix ho jaate hain.
     try:
-        search_url = f"https://www.youtube.com/results?search_query={query}"
-        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
-        response = requests.get(search_url, headers=headers, timeout=10)
-        video_ids = re.findall(r"watch\?v=(\S{11})", response.text)
-        if not video_ids:
-            video_ids = re.findall(r'"videoId":"(.{11})"', response.text)
-
-        target_url = f"https://www.youtube.com/watch?v={video_ids[0]}" if video_ids else search_url
-
-        if _youtube_state["active"] and _navigate_existing_browser(target_url):
-            if video_ids:
-                return f"Pehla gaana band karke '{query}' play kar raha hoon usi tab mein."
-            return f"Usi tab mein '{query}' ke search results khol diye."
-
-        webbrowser.open(target_url)
-        _youtube_state["active"] = True
-        if video_ids:
-            return f"'{query}' ka pehla video play kar raha hoon."
-        return f"Pehla video nahi mila, search results khol diye '{query}' ke liye."
+        from skills.youtube_control_skill import yt_play
+        return yt_play({"query": query})
     except Exception as e:
-        webbrowser.open(f"https://www.youtube.com/results?search_query={query}")
-        _youtube_state["active"] = True
-        return f"Direct play nahi ho saka, search results khol diye. ({e})"
+        try:
+            search_url = f"https://www.youtube.com/results?search_query={query}"
+            headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+            response = requests.get(search_url, headers=headers, timeout=10)
+            video_ids = re.findall(r"watch\?v=(\S{11})", response.text)
+            if not video_ids:
+                video_ids = re.findall(r'"videoId":"(.{11})"', response.text)
+
+            target_url = f"https://www.youtube.com/watch?v={video_ids[0]}" if video_ids else search_url
+
+            if _youtube_state["active"] and _navigate_existing_browser(target_url):
+                if video_ids:
+                    return f"Pehla gaana band karke '{query}' play kar raha hoon usi tab mein. (fallback browser)"
+                return f"Usi tab mein '{query}' ke search results khol diye. (fallback browser)"
+
+            webbrowser.open(target_url)
+            _youtube_state["active"] = True
+            if video_ids:
+                return f"'{query}' ka pehla video play kar raha hoon. (fallback browser - {e})"
+            return f"Pehla video nahi mila, search results khol diye '{query}' ke liye. (fallback browser)"
+        except Exception as e2:
+            webbrowser.open(f"https://www.youtube.com/results?search_query={query}")
+            _youtube_state["active"] = True
+            return f"Direct play nahi ho saka, search results khol diye. ({e2})"
 
 
 def open_website(url: str) -> str:

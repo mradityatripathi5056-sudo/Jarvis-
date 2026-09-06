@@ -27,17 +27,34 @@ background thread mein bhejte hain, chahe command kisi bhi thread se aaye.
 """
 
 from browser_worker import run_in_browser_thread
+import browser_worker
 
-_browser = None
-_context = None
 _page = None
 
 
 def _ensure_page():
     """Chalu YouTube tab return karta hai. Agar band ho gaya ho ya kabhi
-    khula hi na ho, naya bana deta hai. IMPORTANT: ye function hamesha
-    browser-worker thread ke andar hi call hona chahiye."""
-    global _browser, _context, _page
+    khula hi na ho, naya bana deta hai.
+
+    FIX (do-do YouTube window / signed-out problem): pehle ye function
+    apna khud ka ALAG Playwright Browser+Context bana leta tha (module-
+    level `_browser`/`_context` isi file mein), jo browser_worker.py ke
+    shared browser se BILKUL ALAG hota tha - matlab TEEN alag jagah se
+    browser khul sakta tha: actions.py ka webbrowser.open() (real signed-
+    in system browser), is skill ka apna khaali Playwright browser (kabhi
+    login nahi hota tha), aur browser_worker.py ka shared browser (web_agent/
+    browser_automation skills ke liye). Isi wajah se "play karo aur like
+    karo" jaisi command pe DO YouTube windows khulti thi, aur like/subscribe
+    us KHAALI (signed-out) wale browser mein try hoti thi jahan kabhi login
+    hi nahi tha - isliye fail ho jaata tha.
+
+    Ab is skill ka apna alag browser hai hi nahi - ye seedha
+    browser_worker ka SHARED, PERSISTENT (login-save-karne-wala) browser
+    use karta hai, ek naya tab khol ke, jaise web_agent_skill/
+    browser_automation_skill karte hain. Sirf ek hi browser instance
+    kabhi bhi khulta hai, aur login persistent profile mein save rehta
+    hai."""
+    global _page
     if _page is not None:
         try:
             _ = _page.title()
@@ -45,18 +62,7 @@ def _ensure_page():
         except Exception:
             _page = None
 
-    if _browser is None:
-        try:
-            from playwright.sync_api import sync_playwright
-        except ImportError:
-            raise RuntimeError(
-                "Playwright missing hai. Chalao: pip install playwright && playwright install chromium"
-            )
-        playwright = sync_playwright().start()
-        _browser = playwright.chromium.launch(headless=False)
-        _context = _browser.new_context()
-
-    _page = _context.new_page()
+    _page = browser_worker.new_tab()
     return _page
 
 
@@ -167,16 +173,23 @@ def _yt_fullscreen_toggle_impl() -> str:
 
 
 def _yt_close_impl() -> str:
-    global _browser, _context, _page
-    try:
-        if _browser:
-            _browser.close()
-    except Exception:
-        pass
-    _browser = None
-    _context = None
+    """Sirf is skill ka yaad rakha hua YouTube tab reference clear karta
+    hai (agli baar 'play karo' bolne pe naya tab khulega). Poora shared
+    browser band karna ho to browser_worker.close_all_browsers() use
+    karo (jo browser_automation/web_agent skills bhi share karte hain).
+    NOTE: ye function khud hamesha already browser-worker thread ke
+    andar hi chalta hai (yt_close() se run_in_browser_thread ke zariye),
+    isliye yahan se dobara run_in_browser_thread call NAHI karte -
+    (nested call se worker thread deadlock ho jaata, kyunki wo ek
+    time pe sirf ek hi job process karta hai)."""
+    global _page
+    if _page is not None:
+        try:
+            _page.close()
+        except Exception:
+            pass
     _page = None
-    return "YouTube tab/browser band kar diya."
+    return "YouTube tab band kar diya."
 
 
 # ------------------------------------------------------------------

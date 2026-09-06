@@ -21,6 +21,7 @@ mein rahe.
 
 import queue
 import threading
+import os
 
 _job_queue = queue.Queue()
 _worker_thread = None
@@ -144,8 +145,27 @@ def get_current_page():
         except ImportError:
             raise RuntimeError("Playwright missing. Chalao: pip install playwright && playwright install chromium")
         playwright = sync_playwright().start()
-        _browser = playwright.chromium.launch(headless=False)
-        _context = _browser.new_context()
+        # FIX (signed-out browser problem): pehle 'launch()' + 'new_context()'
+        # use hota tha - ye HAR BAAR ek bilkul KHAALI/naya profile deta tha,
+        # isliye YouTube/Google jaisi sites kabhi bhi signed-in nahi milti
+        # thi (login save hi nahi hota tha). Ab 'launch_persistent_context'
+        # ek FIXED folder (jarvis_browser_profile/) use karta hai jo cookies/
+        # login/session hamesha save rakhta hai - ek baar manually kisi bhi
+        # site (jaise YouTube) mein sign in kar lo is automated browser mein,
+        # uske baad wo login Jarvis restart karne ke baad bhi yaad rahega.
+        profile_dir = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "jarvis_browser_profile"
+        )
+        os.makedirs(profile_dir, exist_ok=True)
+        _context = playwright.chromium.launch_persistent_context(
+            profile_dir, headless=False
+        )
+        # launch_persistent_context ek Browser nahi, seedha ek
+        # BrowserContext deta hai jo khud hi apna Browser bhi manage karta
+        # hai - isliye _browser ko bhi isi context ki taraf point kar dete
+        # hain taaki close_all_browsers() mein '_browser.close()' abhi bhi
+        # kaam kare.
+        _browser = _context
 
     if not _pages:
         page = _context.new_page()

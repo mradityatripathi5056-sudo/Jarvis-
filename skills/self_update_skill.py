@@ -228,8 +228,35 @@ def push_update(params: dict) -> str:
         if commit.returncode != 0 and "nothing to commit" not in commit_output.lower():
             return f"'git commit' fail ho gaya: {commit_output.strip()[:300]}"
 
-        push = _run_git(["push"], timeout=60)
+        branch = _current_branch()
+
+        push = _run_git(["push", "origin", branch], timeout=60)
         push_output = (push.stdout or "") + (push.stderr or "")
+
+        if push.returncode != 0 and ("non-fast-forward" in push_output.lower() or "rejected" in push_output.lower()):
+            # PROBLEM: GitHub pe pehle se naye commits hain jo is local
+            # copy mein nahi hain (jaise kisi doosre device se ya
+            # 'apply_update' na chalane ki wajah se) - isliye Git seedha
+            # push karne se mana kar deta hai (non-fast-forward). FIX:
+            # khud hi remote ko local commit ke saath merge karo, phir
+            # push retry karo - taaki har baar manually 'pehle pull karo'
+            # bolne/karne ki zaroorat na pade.
+            merge = _run_git(["pull", "origin", branch, "--no-edit"], timeout=60)
+            merge_output = (merge.stdout or "") + (merge.stderr or "")
+            if merge.returncode != 0:
+                return (
+                    "Commit ho gaya lekin push reject ho gaya kyunki GitHub pe naye "
+                    "commits the, aur unhe merge karne ki koshish bhi fail ho gayi "
+                    f"(conflict ho sakta hai, manually resolve karna padega): {merge_output.strip()[:400]}"
+                )
+            push = _run_git(["push", "origin", branch], timeout=60)
+            push_output = (push.stdout or "") + (push.stderr or "")
+            if push.returncode == 0:
+                push_output = (
+                    "(pehle GitHub ke naye commits khud hi merge kiye, fir push kiya)\n"
+                    + push_output
+                )
+
         if push.returncode != 0:
             return f"Commit ho gaya lekin 'git push' fail ho gaya (internet/auth check karo): {push_output.strip()[:400]}"
 

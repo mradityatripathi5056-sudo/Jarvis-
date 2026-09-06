@@ -41,6 +41,12 @@ dist/
 .idea/
 node_modules/
 
+# --- Persistent browser profile (Jarvis ka automated browser - isme
+# YouTube/Google/koi bhi site ka login/cookies save rehte hain taaki
+# dobara sign-in na karna pade). Ye SENSITIVE hai (login sessions), kabhi
+# bhi GitHub pe nahi jaana chahiye.
+jarvis_browser_profile/
+
 # --- "work" folder: sab client/project files (html, png, jpg, pdf, docx,
 # koi bhi non-Jarvis-code file) yahan rakho. Ye poora folder git se
 # COMPLETELY ignore hai - isme jo bhi ho, wo kabhi commit/push/pull mein
