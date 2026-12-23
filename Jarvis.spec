@@ -32,7 +32,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['jarvis.ico'],
+    icon=['JARVIS.ico'],
 )
 coll = COLLECT(
     exe,
