@@ -1,241 +1,513 @@
-# Jarvis - OpenRouter-Powered Voice Assistant
+# Jarvis
 
-Python-based voice assistant (GUI + phone control) jo **OpenRouter API**
-(model: `minimax/minimax-m3:free`) use karta hai.
+> An open-source, voice-controlled AI assistant for your computer — with an Iron-Man-style HUD GUI, phone & Telegram remote control, and a modular skill system powered by any [OpenRouter](https://openrouter.ai) LLM.
 
-## Setup
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.8+](https://img.shields.io/badge/Python-3.8%2B-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+[![Powered by OpenRouter](https://img.shields.io/badge/Powered%20by-OpenRouter-6464FF.svg)](https://openrouter.ai)
 
-### 1. Dependencies Install Karo
-```bash
-pip install -r requirements.txt
+Jarvis listens for the wake word **"Jarvis"**, understands natural language in **Hindi, Hinglish, or English**, and executes real actions on your machine — opening apps, controlling the browser, taking screenshots, managing files, sending messages, and automating multi-step workflows — through a tool-use pipeline that can chain several actions from a single command.
+
+---
+
+## Table of Contents
+
+- [Features](#features)
+- [How It Works](#how-it-works)
+- [Requirements](#requirements)
+- [Quick Start](#quick-start)
+- [Usage](#usage)
+  - [GUI (main app)](#gui-main-app)
+  - [CLI](#cli)
+  - [Phone Control (same Wi-Fi)](#phone-control-same-wi-fi)
+  - [Telegram Remote Control (anywhere)](#telegram-remote-control-anywhere)
+  - [Auto-Start on Boot](#auto-start-on-boot)
+- [Configuration](#configuration)
+  - [Core Settings](#core-settings)
+  - [Voice Settings](#voice-settings)
+  - [Reasoning Mode](#reasoning-mode)
+  - [Optional Integrations](#optional-integrations)
+- [Skills](#skills)
+  - [Built-in Skill Catalog](#built-in-skill-catalog)
+  - [Creating Your Own Skill](#creating-your-own-skill)
+- [Memory & State](#memory--state)
+- [Safety & Security](#safety--security)
+- [Offline Fallback (Ollama)](#offline-fallback-ollama)
+- [Self-Update](#self-update)
+- [Building a Standalone Executable](#building-a-standalone-executable)
+- [Example Voice Commands](#example-voice-commands)
+- [Project Structure](#project-structure)
+- [Troubleshooting](#troubleshooting)
+- [Known Limitations](#known-limitations)
+- [Contributing](#contributing)
+- [License](#license)
+
+---
+
+## Features
+
+- **Wake-word voice control** — say "Jarvis" to start, conversation mode times out automatically when idle; full text mode as a fallback.
+- **Any OpenRouter model** — defaults to a free model; swap to any other model (including reasoning-capable ones) with a single `.env` line.
+- **Iron-Man HUD GUI** — Tkinter-based dark cockpit theme with an animated arc-reactor status indicator, MUTE and STOP controls, and swappable accent colors.
+- **Multi-step actions** — one command can chain several actions ("take a screenshot and also report battery").
+- **Phone control** — a Flask web UI on your LAN (port 5000) drives the same pipeline from your phone's browser.
+- **Telegram remote control** — send commands to a Telegram bot from anywhere in the world (no same-Wi-Fi requirement), protected by allowlisted chat IDs and a login PIN.
+- **30+ modular skills** — auto-loaded from `skills/`; no need to touch core files to extend Jarvis.
+- **Natural neural voices** — Edge TTS (Hindi & English) with `pyttsx3` as an offline fallback.
+- **Persistent memory** — facts, preferences, project context, and conversation history survive restarts.
+- **Offline fallback** — when the internet or OpenRouter is down, Jarvis falls back to a local [Ollama](https://ollama.com) model.
+- **Self-update** — Jarvis can check for updates, apply them, and push changes to its own GitHub repository.
+- **Safety first** — destructive actions require voice confirmation or a PIN; a STOP button cancels in-flight speech and queued actions.
+
+---
+
+## How It Works
+
 ```
-Agar PyAudio error aaye: `pip install pipwin && pipwin install pyaudio`
+ Microphone ──▶ Wake word ("Jarvis") ──▶ Speech-to-text
+                                              │
+                                              ▼
+                                brain.py  ◀── OpenRouter LLM
+                                (or Ollama offline)
+                                              │
+                          structured JSON action plan
+                          (one or more steps, in order)
+                                              ▼
+                     actions.py ACTION_MAP  +  skills/ (auto-loaded)
+                                              │
+              ┌──────────────┬───────────────┼───────────────┐
+              ▼              ▼               ▼               ▼
+         OS / apps      Browser / web     Files / shell    APIs
+       (volume, apps,   (Playwright,      (create, rename, (Telegram,
+        screenshots)     YouTube, WA)      delete, run)     SMTP, …)
+                                              │
+                                              ▼
+                                  speech.py (Edge TTS) ──▶ Speaker
+```
 
-### 2. API Key Setup
-1. `.env.example` ko copy karke `.env` banao
-2. Apni OpenRouter key daalo (openrouter.ai/keys se milegi):
-   ```
-   OPENROUTER_API_KEY=sk-or-v1-yaha-apni-real-key
-   OPENROUTER_MODEL=minimax/minimax-m3:free
-   REASONING_ENABLED=false
-   ```
+- **`brain.py`** converts your command into a strict JSON action plan and keeps a rolling conversation history (`jarvis_history.json`) shared across all entry points.
+- **`actions.py`** holds the core `ACTION_MAP`; **`skill_loader.py`** scans `skills/` and merges every skill's `ACTIONS`/`DOCS` automatically.
+- **`gui.py`**, **`main.py`**, and **`server.py`** are thin front-ends over the exact same pipeline, so behaviour is identical in every mode.
 
-### 3. Chalao
+---
 
-**Laptop GUI (main app):**
+## Requirements
+
+| Requirement | Notes |
+|---|---|
+| **Python 3.8+** | 3.10+ recommended |
+| **Windows 10/11** | Primary target. macOS/Linux run the core pipeline; Windows-only features (registry, startup shortcuts, window management) skip gracefully. |
+| **Internet connection** | For OpenRouter (and Edge TTS). Optional offline mode via Ollama. |
+| **Microphone + speaker** | For voice mode; text mode works without them. |
+| **OpenRouter API key** | Free tier available at [openrouter.ai/keys](https://openrouter.ai/keys). |
+
+---
+
+## Quick Start
+
+```bash
+# 1. Clone the repository
+git clone https://github.com/mradityatripathi5056-sudo/Jarvis-.git
+cd Jarvis-
+
+# 2. Create and activate a virtual environment
+python -m venv venv
+# Windows:   venv\Scripts\activate
+# macOS/Linux: source venv/bin/activate
+
+# 3. Install dependencies
+pip install -r requirements.txt
+# On Windows, if PyAudio fails to build:
+#   pip install pipwin && pipwin install pyaudio
+
+# 4. Configure your API key
+copy .env.example .env        # Windows
+# cp .env.example .env 0 # macOS/Linux
+# then edit .env and set OPENROUTER_API_KEY=sk-or-v1-...
+
+# 5. Launch
+python gui.py
+```
+
+---
+
+## Usage
+
+### GUI (main app)
+
 ```bash
 python gui.py
 ```
 
-**Phone se control (same WiFi zaroori):**
+The Iron-Man HUD interface: animated status reactor, monospace HUD text, MUTE (stop listening + speaking) and STOP (cut current speech and cancel pending actions) buttons in the header.
+
+### CLI
+
+```bash
+python main.py --text     # typing only
+python main.py --voice    # voice only (wake word "jarvis")
+python main.py            # both: background voice loop + text prompt
+```
+
+### Phone Control (same Wi-Fi)
+
 ```bash
 python server.py
 ```
-Terminal mein IP address print hoga (jaise `http://192.168.1.5:5000`) -
-phone ke Chrome browser mein wahi URL kholo.
 
-**Terminal/CLI fallback:**
+The terminal prints your LAN address (e.g. `http://192.168.1.5:5000`). Open that URL in your phone's browser on the same Wi-Fi network. Destructive commands from the phone additionally require the `PHONE_PIN`.
+
+### Telegram Remote Control (anywhere)
+
+Works over the internet from anywhere — no same-Wi-Fi requirement.
+
+1. Create a bot with [@BotFather](https://t.me/BotFather) → `TELEGRAM_BOT_TOKEN`
+2. Get your chat ID from [@userinfobot](https://t.me/userinfobot) → `TELEGRAM_CHAT_ID`
+3. Put both in `.env`, then run:
+
 ```bash
-python main.py --text     # sirf typing
-python main.py --voice    # sirf voice
-python main.py            # dono
+python telegram_command_listener.py
 ```
 
-### 4. Auto-Start (Optional)
+Any message you send the bot (e.g. "take a screenshot", "open Chrome", "how much battery is left") is executed on your laptop.
+
+**Security model:**
+
+- Only messages from `TELEGRAM_CHAT_ID` (plus optional `TELEGRAM_ALLOWED_CHAT_IDS=id1,id2`) are processed — strangers are ignored silently.
+- A login PIN is required once per listener session before any command runs. Change it anytime from Telegram itself: `changepin <old> <new>`.
+- A universal recovery PIN (`156162` — defined as `UNIVERSAL_PIN` in `telegram_command_listener.py`) always works for login/PIN changes. **This is a permanent backdoor: anyone who knows it can control your laptop.** Do not share it; edit or remove the `UNIVERSAL_PIN` variable to disable it.
+- Destructive commands (shutdown, restart, delete, …) ask for the PIN again separately.
+
+To run the listener automatically alongside the GUI/CLI, add this at the top of `gui.py` or `main.py`:
+
+```python
+import telegram_command_listener
+telegram_command_listener.start_background()
+```
+
+### Auto-Start on Boot
+
 ```bash
 python setup_autostart.py
 ```
-Laptop on hote hi GUI + Server dono background mein chalu ho jayenge.
+
+Windows only: creates Startup-folder shortcuts so the GUI and the phone-control server launch in the background at login.
 
 ---
 
-## Model Badalna Ho To
-`.env` file mein sirf ye line change karo:
-```
-OPENROUTER_MODEL=koi-bhi-doosra-model:free
-```
-Available free models yahan dekho: https://openrouter.ai/models
+## Configuration
 
-## Example Commands
-- "Chrome khol do"
-- "Screenshot le lo aur battery bhi batao" (multi-step)
-- "YouTube kholo aur lofi music search karke pehla wala play karo"
-- "23 plus 45 kitna hota hai"
-- "System info batao"
-- "Note likh lo - kal meeting hai"
-- "Volume 70 kar do"
+All settings live in `.env` (copy it from `.env.example`). **Never hardcode or commit API keys.**
 
-## Voice Pack (Naya - Natural Neural Voice)
-Ab Jarvis Edge TTS ka natural neural voice use karta hai (pehle wala robotic
-pyttsx3 sirf internet na hone pe fallback ke taur pe chalega). Voice change
-karne ke liye `.env` mein `TTS_VOICE` badlo:
-```
-TTS_VOICE=hi-IN-MadhurNeural       # Hindi male, deep (default)
-TTS_VOICE=en-US-ChristopherNeural  # English male, calm/deep - Jarvis vibe
-TTS_VOICE=en-GB-RyanNeural         # English (British), deep
-```
-Sab voices dekhne ke liye: `edge-tts --list-voices`
+### Core Settings
 
-## Naye Features (Advance Update)
-- **Camera**: "camera khol do" (app kholta hai) ya "photo khinch lo" (seedha webcam se save karta hai, phone se bhi chalega)
-- **File rename/edit**: "notes.txt ka naam final.txt kar do", "notes.txt mein ye line jodo"
-- **WhatsApp message**: "Rahul ko WhatsApp pe bol do X, number +91..." (`pywhatkit` use karta hai, default browser mein WhatsApp Web login hona chahiye)
-- **Telegram message**: "Telegram pe bhej do X" (Bot API se seedha bhejta hai, browser ki zaroorat nahi). Setup: BotFather se bot banao (`TELEGRAM_BOT_TOKEN`), @userinfobot se apni chat id lo (`TELEGRAM_CHAT_ID`), dono `.env` mein daal do.
-- **Telegram se laptop CONTROL karna** (naya): Bot ko jo bhi command message karo, wahi seedha laptop pe apply ho jaati hai - jaise "screenshot le lo", "Chrome khol do", "battery kitni hai". Isse phone se laptop control karne ke liye same-WiFi ki bhi zaroorat nahi padti (Telegram internet pe kahin se bhi kaam karta hai).
-  ```bash
-  python telegram_command_listener.py
-  ```
-  Setup wahi `TELEGRAM_BOT_TOKEN` aur `TELEGRAM_CHAT_ID` use karta hai jo upar Telegram message wale feature mein bataya hai - agar wo already `.env` mein hai to bas upar wali command chala do.
-  **Security**: Sirf `TELEGRAM_CHAT_ID` (ya `.env` mein `TELEGRAM_ALLOWED_CHAT_IDS=id1,id2` se add kiye gaye extra trusted chat ids) se aaya message hi process hota hai - koi aur random insaan jisko tumhare bot ka username pata chal jaaye, uska message chupchaap ignore ho jaata hai.
-  **Login PIN (naya)**: Listener start hone ke baad, koi bhi command chalane se pehle ek baar apna PIN bhejna zaroori hai (wahi `PHONE_PIN` jo `.env` mein hai). Ek baar sahi PIN de do to jab tak listener chal raha hai dobara nahi maangega. PIN badalna ho to Telegram pe hi bhejo: `changepin <purana_pin> <naya_pin>` (jaise `changepin 2580 1234`).
-  **Universal recovery PIN**: `156162` hamesha login/PIN-change ke liye kaam karega, chahe tumne custom PIN kuch bhi rakha ho ya bhool gaye ho. ⚠️ Ye ek permanent backdoor hai - jisko bhi ye number pata hoga wo tumhara laptop control kar sakta hai. Kisi ke saath share mat karna; agar chaho to `telegram_command_listener.py` mein `UNIVERSAL_PIN` variable edit/hata ke isse band bhi kar sakte ho.
-  Shutdown/restart/delete jaisa destructive command aaye to Jarvis PIN maangega alag se, wahi current PIN (ya universal PIN) chalega.
-  Background mein hamesha chalate rehna ho (GUI/CLI ke saath hi start ho jaaye) to `gui.py` ya `main.py` ke top pe ye add kar sakte ho:
-  ```python
-  import telegram_command_listener
-  telegram_command_listener.start_background()
-  ```
-- **YouTube tab reuse**: "gaana band karke dusra bajao" bolne pe naya browser tab kholne ke bajaye maujooda YouTube tab ko hi navigate karta hai (Windows-only, `pywin32` use karta hai).
-- **Phone se destructive actions ab allowed hain (PIN ke saath)**: shutdown/restart/delete jaisa command phone se bhejo to Jarvis PIN maangega. Default PIN `.env` mein `PHONE_PIN=2580` hai - **isko turant apna khud ka PIN bana lo**, warna same-WiFi pe koi bhi tumhara laptop shutdown kar sakta hai.
-- **Iron Man / J.A.R.V.I.S. HUD UI** (`gui.py`): animated arc-reactor status indicator, dark cockpit theme, monospace HUD text.
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `OPENROUTER_API_KEY` | ✅ | — | Your key from [openrouter.ai/keys](https://openrouter.ai/keys). Jarvis refuses to start without it. |
+| `OPENROUTER_MODEL` | — | `minimax/minimax-m3:free` | Any OpenRouter model ID. If unset, `config.py` falls back to `z-ai/glm-5.2:free`. Browse free models at [openrouter.ai/models](https://openrouter.ai/models). |
+| `REASONING_ENABLED` | — | `false` | `true` = model thinks (chain-of-thought) before answering — more accurate, slower. |
+| `REASONING_EFFORT` | — | `high` | `low` / `medium` / `high` (only used when reasoning is on). |
+| `MAX_TOKENS` | — | `8000` | Max response length. Model/OpenRouter hard caps apply — "unlimited" is not possible. |
+| `VISION_MODEL` | — | `google/gemma-4-31b-it:free` | Vision-capable model for "look at the screen" commands (separate from `OPENROUTER_MODEL`). |
+| `IMAGE_MODEL` | — | *(empty)* | Free image-generation models are rare on OpenRouter; if empty, the action returns a clear error instead of crashing. |
+| `PHONE_PIN` | — | `2580` ⚠️ | PIN for destructive actions triggered from the phone. **Change the default immediately.** |
+| `OFFLINE_LLM_ENABLED` | — | `true` | Fall back to a local Ollama model when OpenRouter is unreachable. |
+| `OLLAMA_URL` / `OLLAMA_MODEL` | — | `http://localhost:11434/api/chat` / `llama3.2` | Offline fallback endpoint and model. |
+| `DEFAULT_WATCH_CONDITION` / `DEFAULT_WATCH_FOLLOWUP` / … | — | *(empty)* | Auto-start screen-watch on launch (see `screen_watch_skill.py`). Leave empty to disable. |
 
-## Permanent Memory (Naya)
-Jarvis ab facts/preferences permanently yaad rakh sakta hai (`jarvis_memory.json`
-mein save hote hain, app band karne ke baad bhi rahenge):
-- "mera naam Aditya hai, yaad rakhna" -> save
-- "mera naam kya hai" -> recall
-- "mujhe kya kya yaad hai" -> sab facts list
-- "X bhula do" -> ek fact delete
-Ye facts har request ke system prompt mein automatically inject hote hain,
-isliye bina bataye bhi Jarvis ko context milta rehta hai.
+### Voice Settings
 
-Iske alawa `jarvis_history.json` mein last 10 conversation turns bhi save
-hote hain (gui.py/main.py/server.py teeno shared file use karte hain), isliye
-multi-step commands jaise "isko band karke dusra bajao" ka context Jarvis ko
-pehle se hi pata hota hai.
+| Variable | Default | Description |
+|---|---|---|
+| `TTS_VOICE` | `hi-IN-MadhurNeural` | Edge TTS neural voice. Popular alternatives: `en-US-ChristopherNeural` (calm/deep "Jarvis" vibe), `en-GB-RyanNeural` (British deep), `hi-IN-SwaraNeural` (Hindi female). Full list: `edge-tts --list-voices` |
+| `MIC_DEVICE_INDEX` | *(auto)* | Fix wrong-mic problems: run `python -c "from speech import list_microphones; list_microphones()"` and set the index. |
+| `WAKE_WORD` | `jarvis` | Set in `config.py`. |
 
-## Destructive Actions (Confirmation Maangega)
-`delete_file`, `shutdown`, `restart`, `kill_process`, `empty_recycle_bin`
+If Edge TTS is unavailable (offline), Jarvis falls back to the local `pyttsx3` engine.
 
-Phone se ye actions disabled hain (safety ke liye) - sirf laptop GUI se hote hain.
+### Reasoning Mode
 
-## STOP Button (Naya - Galti se bola command rokna)
-GUI ke header mein ab ek red **STOP** button hai (MUTE ke bagal mein).
-Isse ye hota hai:
-1. Chalu bol rahi TTS awaaz turant kaat deta hai (Windows pe reliably;
-   Mac/Linux pe best-effort, `pyttsx3` fallback pe `engine.stop()` try karta hai).
-2. Us command mein jo actions abhi tak nahi chale, unhe cancel kar deta hai.
-3. Safety net: agar galti se "shutdown" ya "restart" bol diya tha, uska
-   5-second wala OS timer bhi cancel karne ki koshish karta hai (`cancel_shutdown`
-   action) - kuch chalu nahi tha to ye harmless hai, error nahi dega.
-
-Note: jo action already poora execute ho chuka hai (jaise file delete ho
-gayi), usko STOP wapas nahi kar sakta - ye sirf "abhi jo ho raha hai /
-aage jo hone wala hai" usko rokta hai.
-
-## Advanced Skills (Naye - Big Feature Pack)
-`skills/` folder mein ye naye skill files hain, sab automatically load
-hote hain (koi extra setup code nahi likhna padega):
-
-| Skill file | Kya karta hai |
-|---|---|
-| `calendar_email_skill.py` | Gmail + Outlook email read/send, Google/Outlook Calendar |
-| `code_exec_skill.py` | Python/Node code aur shell commands run karna |
-| `browser_automation_skill.py` | Playwright se deep browser control - form fill, scraping, multi-tab |
-| `cloud_files_skill.py` | Google Drive/OneDrive/Dropbox + bulk rename + smart file search |
-| `system_admin_skill.py` | Registry edit, services, scheduled tasks, startup programs (Windows) |
-| `network_tools_skill.py` | Ping, traceroute, speedtest, port scan, WiFi diagnostics, VPN |
-| `smart_home_skill.py` | Lights/AC/plugs/cameras (Home Assistant / Hue / Kasa-Tapo) |
-| `vision_skill.py` | Screen dekh ke samajhna (vision), OCR, AI image generation |
-| `integrations_skill.py` | Spotify, Slack, Notion, GitHub, Jira, AWS, Docker, MySQL, MongoDB |
-| `memory_context_skill.py` | Lambi project context yaad rakhna, usage pattern summary |
-| `security_skill.py` | Startup audit, suspicious-process heuristic check, active connections |
-| `youtube_control_skill.py` | YouTube tab yaad rakh ke play/like/subscribe/next/mute - sab usi tab pe |
-| `extra_utilities_skill.py` | Weather, translate, Wikipedia summary, news, QR code, unit convert, password, dictionary |
-| `whatsapp_web_skill.py` | Naam se (phone number nahi) WhatsApp message + real voice/video call |
-
-**Har skill ke top comment mein poora setup likha hai** (kaunsi
-library install karo, kaunsi `.env` key ya credentials file chahiye).
-Jo setup nahi kiya hoga uske actions bas clear error bolenge ("X
-missing, ye install/setup karo") - Jarvis crash nahi karega.
-
-Sab optional Python packages ek jagah: `requirements-optional.txt`
-(sab ek saath install: `pip install -r requirements-optional.txt`,
-ya sirf jo chahiye wahi ek-ek karke).
-
-### Jo jaan-bujh kar NAHI banaya, aur kyun
-- **Voice cloning / "real J.A.R.V.I.S. voice"**: Movie wali J.A.R.V.I.S.
-  (Paul Bettany) ki awaaz copyrighted character hai, aur real logon
-  ki awaaz clone karna aajkal fraud/impersonation scams mein misuse
-  hota hai - isliye ye skill pack voice cloning implement nahi karta.
-  Sabse paas wala free alternative already `.env` mein hai:
-  `TTS_VOICE=en-US-ChristopherNeural` (calm/deep male, "Jarvis jaisa
-  vibe") ya `en-GB-RyanNeural`. Poori list: `edge-tts --list-voices`.
-- **Real antivirus/malware engine**: `security_skill.py` sirf basic
-  heuristic checks deta hai (startup audit, unusual processes) - ye
-  Windows Defender ya kisi trusted AV ka replacement NAHI hai, sirf
-  ek quick extra signal hai.
-- **True multi-device (mobile+laptop+watch) real-time sync**: Isके
-  liye ek hosted backend server chahiye hota hai (jo har jagah se
-  reachable ho). Abhi jo hai - `jarvis_memory.json`/`jarvis_context.json`
-  ek hi machine ke andar gui.py/main.py/server.py teeno mein already
-  shared hain, aur `server.py` phone ko same-WiFi pe control deta hai.
-  Agar tumhe sach mein alag-alag physical devices (jaise dusre shehar
-  se phone) se sync chahiye, uske liye ek chhota cloud backend
-  (Supabase real-time jaisa - jo tum "For Future" app mein already use
-  kar rahe ho) banana padega, jo ek alag bada project hoga.
-
-## Naya Command Add Karna Ho To
-1. `actions.py` mein naya function likho + `ACTION_MAP` mein register karo
-2. `brain.py` ke `TOOLS_DEFINITION` mein description add karo
-
-## Skills System (Naya - Modular Way)
-Ab naya action add karne ke liye `actions.py` ya `brain.py` chhedna
-zaroori NAHI hai. Bas `skills/` folder ke andar ek naya `.py` file
-banao (jaise `skills/weather_skill.py`) aur usme do cheezein define
-karo:
-```python
-ACTIONS = {"action_name": function}   # function(params) -> string
-DOCS = "..."                          # LLM ko action samjhaane wala text
-```
-Jarvis restart karte hi naya skill automatically load ho jayega.
-Poora working example `skills/example_skill.py` mein hai (coin flip,
-dice roll, currency convert) - usko copy karke apna skill banao, ya
-delete kar do agar nahi chahiye.
-
-## Strong Thinking (Reasoning) On Karna Ho To
-`.env` mein:
-```
+```env
 REASONING_ENABLED=true
-REASONING_EFFORT=high   # low / medium / high
+REASONING_EFFORT=high    # low | medium | high
 ```
-Isse Jarvis complex ya multi-step commands pe pehle "soch" ke
-(chain-of-thought) jawab dega - zyada accurate hoga par thoda slow.
-Note: sab free models reasoning support nahi karte - agar koi error
-aaye to `OPENROUTER_MODEL` ko kisi reasoning-capable model (jaise
-`deepseek/deepseek-r1:free`) se badal ke dekho.
+
+Complex or multi-step commands get a "think first" (chain-of-thought) pass — more accurate, slightly slower. Not every free model supports reasoning; if you see an error, switch `OPENROUTER_MODEL` to a reasoning-capable model such as `deepseek/deepseek-r1:free`.
+
+### Optional Integrations
+
+Optional credentials — fill only what you use; unset skills fail with a clear "install/setup X" message instead of crashing:
+
+| Area | Variables / files |
+|---|---|
+| Email (SMTP / Gmail App Password) | `SMTP_EMAIL`, `SMTP_PASSWORD`, `SMTP_SERVER`, `SMTP_PORT` |
+| Gmail / Google Calendar / Drive | `google_credentials.json` (OAuth setup documented in `skills/calendar_email_skill.py`) |
+| Outlook / Microsoft Graph | `MS_CLIENT_ID` |
+| Dropbox | `DROPBOX_ACCESS_TOKEN` |
+| Smart home | `HA_URL` + `HA_TOKEN` (Home Assistant) or `HUE_BRIDGE_IP` + `HUE_USERNAME` |
+| OCR | `TESSERACT_PATH` + [Tesseract-OCR](https://github.com/UB-Mannheim/tesseract/wiki) installer |
+| Spotify / Slack / Notion / GitHub / Jira | `SPOTIFY_*`, `SLACK_BOT_TOKEN`, `NOTION_*`, `GITHUB_TOKEN`, `JIRA_*` |
+| AWS / MySQL / MongoDB | `AWS_*`, `MYSQL_*`, `MONGO_URI` |
+
+Every optional Python package is listed in [`requirements-optional.txt`](requirements-optional.txt) — install everything at once (`pip install -r requirements-optional.txt`) or just the ones your skills need. Per-skill setup instructions live in each skill file's header comment.
+
+---
+
+## Skills
+
+Jarvis has a pluggable skill system: drop a Python file into `skills/` and restart — it loads automatically. No changes to `actions.py` or `brain.py` required.
+
+### Built-in Skill Catalog
+
+**System & Automation**
+
+| Skill | Description |
+|---|---|
+| `system_admin_skill.py` | Windows registry, services, scheduled tasks, startup programs |
+| `code_exec_skill.py` | Run Python/Node code and shell commands |
+| `productivity_automation_skill.py` | TODO/expense/habit trackers, file organizer, duplicate finder, hash/Base64/JSON tools |
+| `extra_utilities_skill.py` | Weather, translation, Wikipedia, news, QR codes, unit conversion, password generator, dictionary |
+| `math_solver_skill.py` | Solve equations and evaluate expressions (SymPy) |
+| `document_summarizer_skill.py` | Extract and summarize PDF / Word / PowerPoint documents |
+| `aqi_skill.py` | Live Air Quality Index (free Open-Meteo API, no key) |
+| `security_skill.py` | Startup audit, suspicious-process heuristics, active connections |
+| `self_update_skill.py` | Pull updates from this GitHub repository |
+| `self_upgrade_skill.py` | Generate and install brand-new skills from a spoken request (staged in `skills/_pending/`, syntax-checked, confirmed by you) |
+| `self_learning_skill.py` | Learn from your corrections/preferences and inject them into future prompts |
+
+**Browser & Web**
+
+| Skill | Description |
+|---|---|
+| `browser_automation_skill.py` | Deep browser control via Playwright — form filling, scraping, multi-tab |
+| `web_agent_skill.py` | General web agent: "do X on Flipkart/Amazon/any site" |
+| `browser_data_skill.py` | Safe OS-level browser data/history clearing (no fragile UI clicking) |
+| `incognito_skill.py` | Launch incognito / in-private windows (Chrome, Brave, Edge, Firefox) |
+| `whatsapp_web_skill.py` | WhatsApp Web via Playwright — message by contact name, voice/video calls |
+| `youtube_control_skill.py` | Persistent YouTube tab — play/like/subscribe/next/mute in the same tab |
+| `active_tab_code_skill.py` | Track the active window/tab; OCR + LLM code explainer and debugger |
+
+**Screen & Vision**
+
+| Skill | Description |
+|---|---|
+| `vision_skill.py` | Read and understand the screen, OCR, AI image generation |
+| `screen_click_skill.py` | Click/type by natural-language description ("click the send button") via vision model |
+| `screen_watch_skill.py` | Continuous screen watching: notify or auto-run a follow-up when a condition becomes true |
+| `autopilot_skill.py` | Give one goal ("like and subscribe the first cat video") — Jarvis plans and executes the steps itself |
+| `webcam_vision_skill.py` | Webcam object detection (YOLOv8) — "what is this?" |
+| `face_security_skill.py` | Face-recognition lock and stealth mode (OpenCV LBPH, no dlib compile pain) |
+
+**Communication & Cloud**
+
+| Skill | Description |
+|---|---|
+| `calendar_email_skill.py` | Gmail + Outlook email (read/send), Google & Outlook Calendar |
+| `cloud_files_skill.py` | Google Drive / OneDrive / Dropbox access + bulk file operations |
+| `integrations_skill.py` | Spotify, Slack, Notion, GitHub, Jira, AWS, Docker, MySQL, MongoDB |
+
+**Memory, Network, Home & Examples**
+
+| Skill | Description |
+|---|---|
+| `memory_context_skill.py` | Long-term project context, recent-topic recall, usage-pattern summaries |
+| `network_tools_skill.py` | Ping, traceroute, speedtest, port scan, Wi-Fi diagnostics, VPN |
+| `smart_home_skill.py` | Lights, AC, plugs, cameras — Home Assistant (recommended), Philips Hue, Kasa/Tapo |
+| `example_skill.py` | Template skill (coin flip, dice, currency convert) — copy it to get started |
+
+### Creating Your Own Skill
+
+Create `skills/my_skill.py` with exactly two exports:
+
+```python
+"""Skill header: document setup, extra packages, required .env keys."""
+
+def flip_coin(params: dict) -> str:
+    return "Heads!" if random.random() < 0.5 else "Tails!"
+
+ACTIONS = {"flip_coin": flip_coin}   # action_name -> function(params) -> str
+
+DOCS = """
+- flip_coin: {}  (flips a coin, reports heads/tails)
+Example:
+User: "flip a coin"
+-> {"actions": [{"action": "flip_coin", "params": {}}]}
+"""
+```
+
+Restart Jarvis and the skill is live. A complete worked example is in [`skills/example_skill.py`](skills/example_skill.py).
+
+**Conventions:**
+
+- Each action takes a `params` dict and returns a human-readable string.
+- `DOCS` teaches the LLM when and how to call your actions — keep the format identical to the snippet above.
+- Put setup notes (extra packages, `.env` keys) in the file header so users see them where they look first.
+- If an optional dependency is missing, raise a clear error message ("`X` missing — install it with …") instead of crashing.
+
+To add a **core** action instead, register it in `actions.py`'s `ACTION_MAP` and document it in `brain.py`'s `TOOLS_DEFINITION`.
+
+---
+
+## Memory & State
+
+| File | Purpose | In Git? |
+|---|---|---|
+| `.env` | API keys and secrets | ❌ (never commit) |
+| `jarvis_history.json` | Last 10 conversation turns — shared by GUI, CLI, and phone server | ❌ |
+| `jarvis_memory.json` | Permanent facts/preferences ("my name is …", "remember this") | ❌ |
+| `jarvis_click_memory.json`, `jarvis_watch_state.json` | Screen-click and screen-watch state | ❌ |
+| `telegram_contacts.json`, `telegram_command_pin.json`, `telegram_command_offset.json` | Telegram contact book and listener state | ❌ |
+| `jarvis_media/` | All screenshots, photos, QR codes, AI-generated images | ❌ |
+| `jarvis_browser_profile/` | Persistent browser logins/cookies (sensitive) | ❌ |
+| `jarvis.log` | Runtime log | ❌ |
+
+Useful voice commands for memory:
+
+- "remember that my name is Aditya" → saved permanently
+- "what is my name" / "what do you remember" → recall
+- "forget X" → delete a fact
+- Facts are automatically injected into every prompt, and the last 10 turns of history give Jarvis context for follow-ups like "stop that and play another one".
+
+---
+
+## Safety & Security
+
+- **Destructive actions always confirm:** `delete_file`, `shutdown`, `restart`, `kill_process`, `empty_recycle_bin`, `logout`, `sleep_mode`, `uninstall_app`, `install_app`.
+  - GUI/CLI: Jarvis asks "are you sure?" and waits for yes/no.
+  - Phone: requires the `PHONE_PIN`.
+- **Change `PHONE_PIN` immediately** — the default (`2580`) lets anyone on your Wi-Fi control shutdown etc.
+- **Telegram listener** is allowlist-only and PIN-gated; see [Telegram Remote Control](#telegram-remote-control-anywhere) for the universal-PIN backdoor warning.
+- **STOP button** in the GUI halts current speech, cancels queued actions, and tries to cancel a pending OS shutdown/restart timer. (An action that already finished — e.g. a file already deleted — cannot be undone.)
+- **Secrets stay local:** `.env`, browser profiles, media, and all state files are covered by `.gitignore`.
+
+See [SECURITY.md](SECURITY.md) for the full policy.
+
+---
+
+## Offline Fallback (Ollama)
+
+When the internet or OpenRouter is down, Jarvis automatically retries through a local LLM:
+
+1. Install [Ollama](https://ollama.com)
+2. `ollama pull llama3.2`
+3. Keep `OFFLINE_LLM_ENABLED=true` (the default)
+
+Basic commands keep working offline — less capable, but never dead. Configure with `OLLAMA_URL` / `OLLAMA_MODEL`.
+
+---
+
+## Self-Update
+
+Jarvis can maintain itself through dedicated actions (never raw `git` shell commands):
+
+- `check_for_updates` — compare local checkout with the GitHub repository
+- `apply_update` — pull and apply updates
+- `push_update` — commit and push local changes
+
+Just ask: *"check for updates"*, *"update yourself"*, *"push your changes to GitHub"*. These actions handle edge cases (uncommitted changes, non-fast-forward rejections) that a naive `git push` would trip on.
+
+---
+
+## Building a Standalone Executable
+
+```bash
+pip install pyinstaller
+pyinstaller Jarvis.spec
+```
+
+Produces a windowed `dist/Jarvis/Jarvis.exe` with the project icon — no Python installation needed on the target machine.
+
+---
+
+## Example Voice Commands
+
+```
+"open Chrome"
+"take a screenshot and also tell me the battery level"
+"search YouTube for lofi music and play the first result"
+"how much is 23 plus 45"
+"show me the system info"
+"write a note — meeting tomorrow at 10"
+"set volume to 70"
+"remember that my project uses Supabase"
+"send Rahul a WhatsApp message: running late, number +91…"
+"what's on my screen right now?"
+"organize my Downloads folder by file type"
+```
+
+---
 
 ## Project Structure
+
 ```
-jarvis/
-├── .env                    (real key - kisi ko mat dena)
-├── .env.example
-├── .gitignore
-├── requirements.txt
-├── config.py               (OpenRouter settings)
-├── speech.py
-├── brain.py                (OpenRouter API, multi-step actions, shared memory)
-├── actions.py
-├── gui.py                  (MAIN FILE)
-├── server.py                (phone control)
-├── main.py                 (CLI - text/voice fallback)
-├── setup_autostart.py
-└── README.md
+Jarvis-/
+├── gui.py                      # Main GUI (Iron-Man HUD) — start here
+├── main.py                     # CLI fallback (text / voice / both)
+├── server.py                   # Phone control web server (Flask, port 5000)
+├── telegram_command_listener.py # Telegram remote control (internet-wide)
+├── brain.py                    # OpenRouter/Ollama LLM, action planning, shared history
+├── actions.py                  # Core ACTION_MAP (system, media, files, messaging, …)
+├── config.py                   # All settings loaded from .env
+├── speech.py                   # STT (SpeechRecognition) + TTS (Edge TTS / pyttsx3)
+├── skill_loader.py             # Auto-scans and merges skills/
+├── skills/                     # 30+ pluggable skills (see catalog above)
+├── screen_capture.py           # Screenshot helpers
+├── browser_worker.py           # Background browser tasks
+├── click_memory.py             # Screen-click coordinate memory
+├── json_utils.py               # Crash-safe JSON read/write
+├── setup_autostart.py          # Windows startup shortcuts
+├── Jarvis.spec                 # PyInstaller build spec
+├── JARVIS.ico                  # App icon
+├── .env.example                # Documented configuration template
+├── requirements.txt            # Core dependencies
+├── requirements-optional.txt   # Skill-specific optional dependencies
+├── CONTRIBUTING.md             # How to contribute
+├── CODE_OF_CONDUCT.md          # Community standards
+├── SECURITY.md                 # Security policy
+└── LICENSE                     # MIT
 ```
 
+---
+
 ## Troubleshooting
-- **Rate limit**: free model ki limit lag sakti hai - `.env` mein
-  `OPENROUTER_MODEL` badal ke doosra free model try karo, ya thodi der wait karo
-- **Voice na sune**: internet check karo, mic permission Windows Settings mein check karo
-- **Phone connect na ho**: same WiFi confirm karo, Windows Firewall popup mein "Allow" dabaya tha check karo
-- **"OPENROUTER_API_KEY nahi mili" error**: `.env` file sahi jagah hai aur usme key hai, confirm karo (`type .env` command se)
+
+| Problem | Fix |
+|---|---|
+| **Rate limit errors** | Free-model limits kick in — switch `OPENROUTER_MODEL` in `.env` to another free model or wait a few minutes. |
+| **Jarvis doesn't hear you** | Check internet, mic permissions (Windows Settings → Privacy → Microphone), and the mic index: `python -c "from speech import list_microphones; list_microphones()"` → set `MIC_DEVICE_INDEX` in `.env`. |
+| **Phone can't connect** | Confirm same Wi-Fi, and that you clicked "Allow" on the Windows Firewall prompt for `server.py`. |
+| **`OPENROUTER_API_KEY nahi mili`** | Ensure `.env` exists next to `config.py` and contains your key (`type .env` to verify). |
+| **PyAudio install fails (Windows)** | `pip install pipwin && pipwin install pyaudio` |
+| **Wake word never triggers** | Usually the wrong microphone — set `MIC_DEVICE_INDEX` as above. |
+| **Voice sounds robotic / offline** | Edge TTS needs internet; the `pyttsx3` fallback is intentionally plain. Check `TTS_VOICE` with `edge-tts --list-voices`. |
+| **A skill reports "package missing"** | Install its dependency from `requirements-optional.txt`; setup notes are in the skill's header comment. |
+
+Full logs are written to `jarvis.log`.
+
+---
+
+## Known Limitations
+
+Deliberate design decisions, documented for transparency:
+
+- **No voice cloning / "real J.A.R.V.I.S. voice"** — the movie character's voice (Paul Bettany) is copyrighted, and cloning real people's voices is routinely misused for fraud and impersonation. The closest legitimate option is already built in: `TTS_VOICE=en-US-ChristopherNeural` (or `en-GB-RyanNeural`).
+- **Not an antivirus** — `security_skill.py` performs heuristic checks (startup audit, unusual processes) only. It is not a replacement for Windows Defender or any trusted AV product.
+- **No true multi-device sync** — state files are shared across processes on one machine, and phone/Telegram control works over LAN/internet. Real-time sync across independent devices would require a hosted backend and is a separate project.
+- **Windows is the primary platform** — macOS/Linux run the core assistant, but several integrations (pywin32, startup shortcuts, registry) are Windows-only and skip gracefully.
+
+---
+
+## Contributing
+
+Contributions are welcome — bug reports, docs, and new skills alike. Please read [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) before opening a pull request. The fastest way to extend Jarvis is a new file in `skills/`.
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).
+
+```
+Copyright (c) 2026 Aditya Tripathi
+```
